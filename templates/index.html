@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RAG Chat</title>
+    <style>
+      :root { --bg:#0f172a; --panel:#111827; --text:#e5e7eb; --muted:#9ca3af; --brand:#10b981; }
+      * { box-sizing: border-box; }
+      body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, "Helvetica Neue", Arial; }
+      .layout { display:flex; min-height:100vh; }
+      .sidebar { width:280px; background:#0b1220; border-right:1px solid #1f2937; padding:16px; }
+      .brand { font-weight:700; margin-bottom:8px; }
+      .muted { color:var(--muted); font-size:12px; }
+      .nav { margin-top:16px; }
+      .nav a { display:block; color:var(--text); text-decoration:none; padding:8px 10px; border-radius:6px; }
+      .nav a:hover { background:#0f1a2f; }
+      .main { flex:1; display:flex; flex-direction:column; }
+      .header { padding:16px 20px; border-bottom:1px solid #1f2937; display:flex; align-items:center; justify-content:space-between; }
+      .header .status { font-size:12px; color:var(--muted); }
+      .content { flex:1; padding:20px; max-width:900px; }
+      .answer { background:var(--panel); border:1px solid #1f2937; border-radius:10px; padding:16px; min-height:120px; }
+      .inputbar { border-top:1px solid #1f2937; padding:12px 20px; display:flex; gap:10px; position:relative; }
+      .inputbar input[type="text"] { flex:1; padding:12px; border-radius:8px; border:1px solid #374151; background:#0b1220; color:var(--text); }
+      .inputbar select { width:120px; padding:10px; border-radius:8px; border:1px solid #374151; background:#0b1220; color:var(--text); }
+      .inputbar button { padding:10px 16px; border:none; border-radius:8px; background:var(--brand); color:#04210f; font-weight:700; cursor:pointer; }
+      .upload { margin-top:18px; }
+      .upload form { display:flex; gap:10px; align-items:center; }
+      .upload input[type="file"] { color:var(--muted); }
+      .badge { display:inline-block; padding:4px 8px; border-radius:999px; background:#0b1220; border:1px solid #1f2937; font-size:12px; margin-right:8px; }
+      .spinner { position:absolute; right:20px; top:50%; transform:translateY(-50%); display:none; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+      .spinner .dot { width:6px; height:6px; background:var(--brand); border-radius:50%; animation: blink 1s infinite alternate; }
+      .spinner .dot:nth-child(2){ animation-delay:.2s; }
+      .spinner .dot:nth-child(3){ animation-delay:.4s; }
+      @keyframes blink { from{ opacity:.3 } to{ opacity:1 } }
+    </style>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">RAG Chat</div>
+        <div class="muted">Simple, concise answers only.</div>
+        <nav class="nav">
+          <a href="#">New chat</a>
+          <a href="#">Library</a>
+          <a href="#">Projects</a>
+        </nav>
+        <div class="upload">
+          <form method="post" enctype="multipart/form-data">
+            <input type="hidden" name="form_action" value="upload" />
+            <input name="files" type="file" multiple />
+            <button type="submit">Add to Index</button>
+          </form>
+          <div class="muted" style="margin-top:8px;">Store: <span class="badge">{{ doc_count }}</span> · Groq: <span class="badge">{{ 'on' if llm_available else 'off' }}</span></div>
+        </div>
+      </aside>
+      <section class="main">
+        <div class="header">
+          <div>What are you working on?</div>
+          <div class="status">{{ 'GROQ key detected' if groq_key_present else 'Set GROQ_API_KEY' }}</div>
+        </div>
+        <div class="content">
+          <div class="answer">
+            {% if answer %}
+            <div>{{ answer.replace('\n','<br>') | safe }}</div>
+            {% else %}
+            <div class="muted">Your answer will appear here.</div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="inputbar">
+          <form id="queryForm" method="post" style="display:flex; gap:10px; width:100%;">
+            <input type="hidden" name="form_action" value="query" />
+            <input id="query" name="query" type="text" placeholder="Ask anything..." value="{{ question }}" />
+            <select id="top_k" name="top_k">
+              {% for k in top_k_choices %}
+              <option value="{{ k }}" {% if k == top_k %}selected{% endif %}>Top {{ k }}</option>
+              {% endfor %}
+            </select>
+            <button id="sendBtn" type="submit">Send</button>
+          </form>
+          <div id="spinner" class="spinner"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>Sending...</span></div>
+        </div>
+      </section>
+    </div>
+    <script>
+      const queryInput = document.getElementById('query');
+      const form = document.getElementById('queryForm');
+      const spinner = document.getElementById('spinner');
+      const sendBtn = document.getElementById('sendBtn');
+      if (queryInput && form) {
+        queryInput.addEventListener('keydown', function(e){
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            form.requestSubmit();
+          }
+        });
+        form.addEventListener('submit', function(){
+          spinner.style.display = 'flex';
+          sendBtn.disabled = true;
+        });
+      }
+    </script>
+  </body>
+  </html><!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RAG Chat (Flask)</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background-color: #f4f5f7;
+        color: #1f2933;
+        margin: 0;
+        padding: 0;
+      }
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 2rem;
+      }
+      h1 {
+        margin-bottom: 0.5rem;
+      }
+      .panel {
+        background: white;
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+      }
+      label {
+        display: block;
+        margin-bottom: 0.5rem;
+        font-weight: 600;
+      }
+      input[type='text'],
+      select {
+        width: 100%;
+        padding: 0.5rem;
+        border-radius: 6px;
+        border: 1px solid #cbd5f5;
+        margin-bottom: 0.75rem;
+      }
+      button {
+        padding: 0.65rem 1.25rem;
+        border-radius: 6px;
+        border: none;
+        background: #6366f1;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #e5e7eb;
+        color: #1f2933;
+      }
+      ul {
+        padding-left: 1rem;
+      }
+      .result {
+        border: 1px solid #e5e7eb;
+        padding: 0.75rem 1rem;
+        border-radius: 6px;
+        margin-top: 0.75rem;
+      }
+      .metadata {
+        font-size: 0.9rem;
+        color: #475569;
+      }
+      footer {
+        text-align: center;
+        font-size: 0.85rem;
+        color: #475569;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>RAG Chat (Flask)</h1>
+        <p>
+          {{ 'LLM answers enabled' if llm_available else 'LLM disabled; showing context preview' }} · {{
+          'GROQ key detected.' if groq_key_present else 'Set GROQ_API_KEY to enable Groq.' }}
+        </p>
+        <p>{{ doc_count }} chunks in the vector store.</p>
+      </header>
+
+      {% if status_messages %}
+      <div class="panel">
+        <h2>Status</h2>
+        <ul>
+          {% for msg in status_messages %}
+          <li>{{ msg }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      <section class="panel">
+        <h2>Index documents</h2>
+        <form method="post" enctype="multipart/form-data">
+          <input type="hidden" name="form_action" value="upload" />
+          <label for="files">Upload PDFs or TXTs</label>
+          <input id="files" name="files" type="file" multiple />
+          <button type="submit">Add to Index</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Ask a question</h2>
+        <form method="post">
+          <input type="hidden" name="form_action" value="query" />
+          <label for="query">Question</label>
+          <input id="query" name="query" type="text" placeholder="How does the project work?" value="{{ question }}" />
+          <label for="top_k">Top K results</label>
+          <select id="top_k" name="top_k">
+            {% for k in top_k_choices %}
+            <option value="{{ k }}" {% if k == top_k %}selected{% endif %}>{{ k }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Get Answer</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Answer</h2>
+        {% if answer %}
+        <p>{{ answer.replace('\n', '<br>') | safe }}</p>
+        {% else %}
+        <p>No answer yet. Upload docs and ask a question.</p>
+        {% endif %}
+      </section>
+
+      {% if results %}
+      <section class="panel">
+        <h2>Top sources</h2>
+        {% for row in results %}
+        <div class="result">
+          <p>{{ row.content }}</p>
+          <p class="metadata">
+            Source: {{ row.metadata.source_file or row.metadata.source or 'unknown' }} ·
+            Page: {{ row.metadata.page or 'N/A' }} · Score: {{ '%.3f'|format(row.similarity) if row.similarity is not none else 'N/A' }}
+          </p>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      <footer>
+        <p>
+          Reindex from the CLI (`python main.py`) if you need to rebuild the store from scratch. Delete
+          <code>data/vector_store</code> first to avoid duplicates.
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>
