@@ -1,0 +1,1 @@
+Northstar provides CSV and JSON exports. Users can request an export from Account Settings under Data and Privacy. The export link is sent to the verified email address on the account.

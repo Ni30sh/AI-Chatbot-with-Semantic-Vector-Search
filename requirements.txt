@@ -1,6 +1,6 @@
 langchain
 langchain-core
-langchain-community
+langchain-community>=0.3.20,<0.4
 pypdf
 pymupdf
 sentence-transformers
@@ -11,4 +11,8 @@ chromadb
 langchain-groq
 python-dotenv
 typesense
+fastapi>=0.110,<1
+uvicorn[standard]
+pytest
+ragas>=0.2.15,<0.3
 

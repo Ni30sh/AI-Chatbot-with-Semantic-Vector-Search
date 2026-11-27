@@ -1,0 +1,1 @@
+Northstar schedules its regular maintenance for Sundays from 02:00 to 03:00 UTC. The service status page reports planned maintenance and any unexpected service interruptions.

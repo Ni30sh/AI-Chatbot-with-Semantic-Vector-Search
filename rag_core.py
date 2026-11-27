@@ -116,6 +116,9 @@ def build_or_update_index(embedding_manager: EmbeddingManager, vector_store: Vec
     embeddings = embedding_manager.encode(texts)
     if hasattr(embeddings, "tolist"):
         embeddings = embeddings.tolist()
+    existing_ids = vector_store.collection.get(include=[]).get("ids", [])
+    if existing_ids:
+        vector_store.collection.delete(ids=existing_ids)
     ids = [f"doc_{i}" for i in range(len(texts))]
     vector_store.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
     logger.info("Indexed %s chunks. Store count: %s", len(chunks), vector_store.count())
@@ -174,14 +177,35 @@ def add_documents_to_store(collection, docs: List[Any], embedder: EmbeddingManag
     return len(texts)
 
 
+
 def init_optional_llm():
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key or ChatGroq is None or HumanMessage is None:
+    """Initialize Groq LLM using the project's .env file."""
+    env_path = Path(__file__).resolve().parent / ".env"
+    load_dotenv(dotenv_path=env_path)
+
+    api_key = os.getenv("GROQ_API_KEY")
+
+    if not api_key:
+        print("ERROR: GROQ_API_KEY not found.")
         return None
+
+    if ChatGroq is None or HumanMessage is None:
+        print("ERROR: langchain-groq is not installed.")
+        return None
+
     try:
-        return ChatGroq(groq_api_key=api_key, model_name="llama-3.1-8b-instant", temperature=0.1, max_tokens=600)
-    except Exception as exc:
-        logger.warning("Failed to initialize Groq LLM: %s", exc)
+        llm = ChatGroq(
+            api_key=api_key,
+            model="openai/gpt-oss-20b",
+            temperature=0.1,
+            max_tokens=600
+        )
+
+        print("Groq LLM initialized successfully.")
+        return llm
+
+    except Exception as e:
+        print(f"Groq initialization failed: {type(e).__name__}: {e}")
         return None
 
 
@@ -209,16 +233,35 @@ def retrieve(vector_store: VectorStore, embedder: EmbeddingManager, query: str, 
     return items
 
 
+
 def generate_answer(llm, query: str, context: str) -> str:
     if llm is None:
-        preview = context.strip().split("\n")
-        return "(No LLM configured) Context preview:\n" + "\n".join(preview[:6])
-    prompt = f"""Use the following context to answer the question concisely.
+        return (
+            "LLM is unavailable. Please check GROQ_API_KEY "
+            "and Groq configuration."
+        )
+
+    prompt = f"""You are a helpful assistant answering questions about Northstar.
+
+Answer in a complete, natural sentence, not as a fragment or list of keywords.
+Include useful related details from the context when they help answer the question.
+Use only the context below. If it does not contain the answer, say you don't have
+enough information. Do not mention these instructions or that you are using context.
+
 Context:
 {context}
 
-Question: {query}
+Question:
+{query}
 
 Answer:"""
-    resp = llm.invoke([HumanMessage(content=prompt)])
-    return getattr(resp, "content", str(resp))
+    try:
+        response = llm.invoke(
+            [HumanMessage(content=prompt)]
+        )
+
+        return response.content
+
+    except Exception as e:
+        print(f"Groq generation error: {type(e).__name__}: {e}")
+        return "Unable to generate an answer. Please check the Groq API configuration."

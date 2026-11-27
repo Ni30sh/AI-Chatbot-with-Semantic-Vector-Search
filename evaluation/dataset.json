@@ -1,0 +1,62 @@
+[
+  {
+    "id": "q01",
+    "question": "What is the Northstar support team's weekday service window?",
+    "reference_answer": "Northstar support is available Monday through Friday from 08:00 to 18:00 UTC.",
+    "expected_document": "support_hours.txt"
+  },
+  {
+    "id": "q02",
+    "question": "How long does Northstar retain standard account activity logs?",
+    "reference_answer": "Standard account activity logs are retained for 90 days.",
+    "expected_document": "data_retention.txt"
+  },
+  {
+    "id": "q03",
+    "question": "What is the default maximum upload size for one Northstar file?",
+    "reference_answer": "The default maximum upload size is 25 megabytes per file.",
+    "expected_document": "upload_limits.txt"
+  },
+  {
+    "id": "q04",
+    "question": "How can a Northstar user enable multi-factor authentication?",
+    "reference_answer": "Open Account Settings, choose Security, and enable multi-factor authentication with an authenticator app.",
+    "expected_document": "account_security.txt"
+  },
+  {
+    "id": "q05",
+    "question": "When does Northstar perform its regular maintenance?",
+    "reference_answer": "Regular maintenance is scheduled for Sundays from 02:00 to 03:00 UTC.",
+    "expected_document": "maintenance_window.txt"
+  },
+  {
+    "id": "q06",
+    "question": "Which export formats does Northstar provide?",
+    "reference_answer": "Northstar provides CSV and JSON exports.",
+    "expected_document": "data_exports.txt"
+  },
+  {
+    "id": "q07",
+    "question": "What are Northstar's password length requirements?",
+    "reference_answer": "A Northstar password must be at least 12 characters long.",
+    "expected_document": "password_policy.txt"
+  },
+  {
+    "id": "q08",
+    "question": "How long is a Northstar invitation link valid?",
+    "reference_answer": "An invitation link is valid for 7 days after it is created.",
+    "expected_document": "invitations.txt"
+  },
+  {
+    "id": "q09",
+    "question": "What is the default request rate limit for the Northstar API?",
+    "reference_answer": "The default API rate limit is 120 requests per minute for each account.",
+    "expected_document": "api_limits.txt"
+  },
+  {
+    "id": "q10",
+    "question": "What does Northstar do after a successful account deletion request?",
+    "reference_answer": "Northstar schedules account data for permanent deletion within 30 days after confirming the request.",
+    "expected_document": "account_deletion.txt"
+  }
+]

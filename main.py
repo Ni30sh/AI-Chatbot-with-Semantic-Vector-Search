@@ -125,11 +125,12 @@ def build_or_update_index(embedding_manager: EmbeddingManager, vector_store: Vec
 
 def init_optional_llm():
     """Initialize Groq LLM if GROQ_API_KEY is set and package available."""
+    load_dotenv()
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key or ChatGroq is None or HumanMessage is None:
         return None
     try:
-        return ChatGroq(groq_api_key=api_key, model_name="llama-3.1-8b-instant", temperature=0.1, max_tokens=600)
+        return ChatGroq(api_key=api_key, model="openai/gpt-oss-20b", temperature=0.1, max_tokens=600)
     except Exception:
         return None
 
@@ -159,7 +160,13 @@ def retrieve(vector_store: VectorStore, embedding_manager: EmbeddingManager, que
 def generate_answer(llm, query: str, context: str) -> str:
     if llm is None:
         return f"(No LLM configured) Context-based answer preview:\n{context[:800]}"
-    prompt = f"""Use the following context to answer the question concisely.
+    prompt = f"""You are a helpful assistant answering questions about Northstar.
+
+Answer in a complete, natural sentence, not as a fragment or list of keywords.
+Include useful related details from the context when they help answer the question.
+Use only the context below. If it does not contain the answer, say you don't have
+enough information. Do not mention these instructions or that you are using context.
+
 Context:
 {context}
 

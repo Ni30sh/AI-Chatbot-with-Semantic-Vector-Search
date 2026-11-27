@@ -24,6 +24,7 @@ Thumbs.db
 
 # App data (do not commit)
 data/vector_store/
+evaluation/results.csv
 data/**/*.sqlite3
 data/**/*.bin
 

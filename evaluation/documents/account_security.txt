@@ -1,0 +1,1 @@
+To enable multi-factor authentication in Northstar, open Account Settings, choose Security, and enable multi-factor authentication with an authenticator app. Users should save their recovery codes in a secure place.

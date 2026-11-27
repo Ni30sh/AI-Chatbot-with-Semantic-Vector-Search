@@ -1,5 +1,6 @@
 import os
 from flask import Flask, render_template, request
+from dotenv import load_dotenv
 
 from rag_core import (
     EmbeddingManager,
@@ -148,11 +149,12 @@ def add_documents_to_store(collection, docs: List[Any], embedder: SentenceTransf
 
 
 def init_llm():
+    load_dotenv()
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key or ChatGroq is None or HumanMessage is None:
         return None
     try:
-        return ChatGroq(groq_api_key=api_key, model_name="llama-3.1-8b-instant", temperature=0.1, max_tokens=700)
+        return ChatGroq(api_key=api_key, model="openai/gpt-oss-20b", temperature=0.1, max_tokens=700)
     except Exception:
         return None
 
@@ -184,7 +186,13 @@ def generate_answer(llm, query: str, context: str) -> str:
         # fallback preview
         preview = context.strip().split("\n")
         return "(No LLM configured) Context preview:\n" + "\n".join(preview[:6])
-    prompt = f"""Use the following context to answer the question concisely.
+    prompt = f"""You are a helpful assistant answering questions about Northstar.
+
+Answer in a complete, natural sentence, not as a fragment or list of keywords.
+Include useful related details from the context when they help answer the question.
+Use only the context below. If it does not contain the answer, say you don't have
+enough information. Do not mention these instructions or that you are using context.
+
 Context:
 {context}
 

@@ -1,0 +1,1 @@
+The default maximum upload size in Northstar is 25 megabytes per file. Uploads accept PDF, TXT, and Markdown files. Administrators can contact support to discuss a higher limit for their organization.

@@ -1,0 +1,1 @@
+A Northstar invitation link is valid for 7 days after it is created. An organization administrator can issue a new invitation if the original link expires or is no longer available.

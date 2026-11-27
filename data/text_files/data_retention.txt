@@ -1,0 +1,1 @@
+Northstar retains standard account activity logs for 90 days. Security incident records may be retained for up to 1 year when needed for investigation. Customers can export their account data before requesting account deletion.

@@ -1,0 +1,1 @@
+After confirming an account deletion request, Northstar schedules the account data for permanent deletion within 30 days. Some records may be retained longer when required by law. Users can download an account export before confirming deletion.

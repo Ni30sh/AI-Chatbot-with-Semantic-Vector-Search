@@ -1,0 +1,1 @@
+The default Northstar API rate limit is 120 requests per minute for each account. Requests above the limit receive an HTTP 429 response and may be retried after the interval indicated by the Retry-After header.
