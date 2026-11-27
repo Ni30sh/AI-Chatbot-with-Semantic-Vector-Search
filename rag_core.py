@@ -1,10 +1,17 @@
 import logging
 import os
+from math import sqrt
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, List, Sequence, cast
+from uuid import uuid4
 
 from dotenv import load_dotenv
 import chromadb
+import numpy as np
+from chromadb.api.types import Metadata, QueryResult
+from langchain_core.documents import Document
+from numpy.typing import NDArray
+from pydantic import SecretStr
 from sentence_transformers import SentenceTransformer
 from langchain_community.document_loaders import DirectoryLoader, PyMuPDFLoader, PyPDFLoader, TextLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -13,11 +20,13 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 try:
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import HumanMessage as _HumanMessage
     from langchain_groq import ChatGroq
 except Exception:
     ChatGroq = None  # type: ignore[assignment]
     HumanMessage = None  # type: ignore[assignment]
+else:
+    HumanMessage = _HumanMessage
 
 DATA_DIR = Path("data")
 TEXT_DIR = DATA_DIR / "text_files"
@@ -38,29 +47,49 @@ class EmbeddingManager:
         self.model_name = model_name
         self.model = SentenceTransformer(self.model_name)
 
-    def encode(self, texts: List[str]):
-        return self.model.encode(texts, show_progress_bar=True)
+    def encode(self, texts: List[str]) -> NDArray[np.float32]:
+        model = cast(Any, self.model)
+        return cast(
+            NDArray[np.float32],
+            model.encode(texts, show_progress_bar=True),
+        )
 
 
 class VectorStore:
     def __init__(self, collection_name: str = COLLECTION_NAME, persist_directory: Path = VECTOR_DIR):
         ensure_directory(persist_directory)
         self.client = chromadb.PersistentClient(path=str(persist_directory))
-        self.collection = self.client.get_or_create_collection(
+        self.collection: chromadb.Collection = self.client.get_or_create_collection(
             name=collection_name, metadata={"description": "RAG documents"}
         )
 
-    def add(self, ids: List[str], documents: List[str], metadatas: List[Dict], embeddings: List[List[float]]):
+    def add(
+        self,
+        ids: List[str],
+        documents: List[str],
+        metadatas: List[Metadata],
+        embeddings: NDArray[np.float32] | List[Sequence[float]],
+    ) -> None:
         self.collection.add(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
 
-    def query(self, query_embedding: List[float], top_k: int = 5):
-        return self.collection.query(query_embeddings=[query_embedding], n_results=top_k)
+    def query(
+        self, query_embedding: NDArray[np.float32], top_k: int = 5
+    ) -> QueryResult:
+        return self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=top_k,
+            include=["documents", "metadatas", "distances", "embeddings"],
+        )
 
     def count(self) -> int:
         return self.collection.count()
 
 
-def split_documents(documents: List[Any], chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHUNK_OVERLAP) -> List[Any]:
+def split_documents(
+    documents: List[Document],
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
+) -> List[Document]:
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
@@ -70,8 +99,8 @@ def split_documents(documents: List[Any], chunk_size: int = CHUNK_SIZE, chunk_ov
     return splitter.split_documents(documents)
 
 
-def find_documents() -> List[Any]:
-    docs: List[Any] = []
+def find_documents() -> List[Document]:
+    docs: List[Document] = []
     if TEXT_DIR.exists():
         loader = DirectoryLoader(
             str(TEXT_DIR),
@@ -102,26 +131,52 @@ def find_documents() -> List[Any]:
     return docs
 
 
-def build_or_update_index(embedding_manager: EmbeddingManager, vector_store: VectorStore):
+def build_or_update_index(
+    embedding_manager: EmbeddingManager, vector_store: VectorStore
+) -> None:
     if not DATA_DIR.exists():
         ensure_directory(DATA_DIR)
     raw_docs = find_documents()
     if not raw_docs:
+        _clear_vector_store(vector_store)
         logger.info("No documents found in data/. Add PDFs to data/pdf or TXT to data/text_files.")
         return
 
     chunks = split_documents(raw_docs)
+    if not chunks:
+        _clear_vector_store(vector_store)
+        logger.info("No text chunks were produced from documents in data/.")
+        return
+
     texts = [d.page_content for d in chunks]
-    metadatas = [dict(d.metadata) for d in chunks]
+    metadatas = [cast(Metadata, dict(d.metadata)) for d in chunks]
     embeddings = embedding_manager.encode(texts)
-    if hasattr(embeddings, "tolist"):
-        embeddings = embeddings.tolist()
+    existing_ids = vector_store.collection.get(include=[]).get("ids", [])
+    generation = uuid4().hex
+    ids = [f"doc_{generation}_{i}" for i in range(len(texts))]
+    try:
+        vector_store.add(
+            ids=ids,
+            documents=texts,
+            metadatas=metadatas,
+            embeddings=embeddings,
+        )
+    except Exception:
+        try:
+            vector_store.collection.delete(ids=ids)
+        except Exception:
+            logger.exception("Failed to remove a partially indexed document batch.")
+        raise
+
+    if existing_ids:
+        vector_store.collection.delete(ids=existing_ids)
+    logger.info("Indexed %s chunks. Store count: %s", len(chunks), vector_store.count())
+
+
+def _clear_vector_store(vector_store: VectorStore) -> None:
     existing_ids = vector_store.collection.get(include=[]).get("ids", [])
     if existing_ids:
         vector_store.collection.delete(ids=existing_ids)
-    ids = [f"doc_{i}" for i in range(len(texts))]
-    vector_store.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
-    logger.info("Indexed %s chunks. Store count: %s", len(chunks), vector_store.count())
 
 
 def save_uploaded_files(files: Sequence[Any]) -> List[str]:
@@ -146,8 +201,8 @@ def save_uploaded_files(files: Sequence[Any]) -> List[str]:
     return saved
 
 
-def load_new_documents(paths: Sequence[str]) -> List[Any]:
-    docs: List[Any] = []
+def load_new_documents(paths: Sequence[str]) -> List[Document]:
+    docs: List[Document] = []
     for p in paths:
         path = Path(p)
         try:
@@ -163,16 +218,20 @@ def load_new_documents(paths: Sequence[str]) -> List[Any]:
     return docs
 
 
-def add_documents_to_store(collection, docs: List[Any], embedder: EmbeddingManager) -> int:
+def add_documents_to_store(
+    collection: chromadb.Collection,
+    docs: List[Document],
+    embedder: EmbeddingManager,
+) -> int:
     if not docs:
         return 0
     chunks = split_documents(docs)
+    if not chunks:
+        return 0
     texts = [d.page_content for d in chunks]
-    metadatas = [dict(d.metadata) for d in chunks]
+    metadatas = [cast(Metadata, dict(d.metadata)) for d in chunks]
     embeddings = embedder.encode(texts)
-    if hasattr(embeddings, "tolist"):
-        embeddings = embeddings.tolist()
-    ids = [f"doc_{i}_{len(texts)}" for i in range(len(texts))]
+    ids = [f"upload_{uuid4().hex}" for _ in texts]
     collection.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
     return len(texts)
 
@@ -195,7 +254,7 @@ def init_optional_llm():
 
     try:
         llm = ChatGroq(
-            api_key=api_key,
+            api_key=SecretStr(api_key),
             model="openai/gpt-oss-20b",
             temperature=0.1,
             max_tokens=600
@@ -209,37 +268,71 @@ def init_optional_llm():
         return None
 
 
-def retrieve(vector_store: VectorStore, embedder: EmbeddingManager, query: str, top_k: int = 5) -> List[Dict]:
+def retrieve(
+    vector_store: VectorStore,
+    embedder: EmbeddingManager,
+    query: str,
+    top_k: int = 5,
+) -> List[dict[str, Any]]:
+    if not query.strip():
+        raise ValueError("Query must not be empty.")
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
     q_emb = embedder.encode([query])[0]
-    if hasattr(q_emb, "tolist"):
-        q_emb = q_emb.tolist()
     results = vector_store.query(q_emb, top_k=top_k)
-    items: List[Dict] = []
-    if results.get("documents") and results["documents"][0]:
-        docs = results["documents"][0]
-        metas = results.get("metadatas", [[]])[0]
-        ids = results.get("ids", [[]])[0]
-        distances = results.get("distances", [[]])[0]
-        for i, (doc_id, content, meta, dist) in enumerate(zip(ids, docs, metas, distances)):
-            items.append(
-                {
-                    "id": doc_id,
-                    "content": content,
-                    "metadata": meta,
-                    "similarity": 1 - dist if dist is not None else None,
-                    "rank": i + 1,
-                }
+    documents = results["documents"]
+    if not documents or not documents[0]:
+        return []
+
+    ids = results["ids"][0]
+    metadatas = results["metadatas"]
+    distances = results["distances"]
+    embeddings = results["embeddings"]
+    docs = documents[0]
+    metas = metadatas[0] if metadatas else []
+    dists = distances[0] if distances else []
+    doc_embeddings = embeddings[0] if embeddings else []
+
+    items: List[dict[str, Any]] = []
+    query_norm = sqrt(sum(float(value) ** 2 for value in q_emb))
+    for i, (doc_id, content) in enumerate(zip(ids, docs)):
+        meta: Metadata = metas[i] if i < len(metas) else cast(Metadata, {})
+        similarity = None
+        if i < len(doc_embeddings) and query_norm:
+            doc_embedding = doc_embeddings[i]
+            dot_product = sum(
+                float(query_value) * float(document_value)
+                for query_value, document_value in zip(q_emb, doc_embedding)
             )
+            document_norm = sqrt(
+                sum(float(value) ** 2 for value in doc_embedding)
+            )
+            if document_norm:
+                similarity = dot_product / (query_norm * document_norm)
+
+        items.append(
+            {
+                "id": doc_id,
+                "content": content,
+                "metadata": meta,
+                "similarity": similarity,
+                "rank": i + 1,
+                "distance": dists[i] if i < len(dists) else None,
+            }
+        )
     return items
 
 
 
-def generate_answer(llm, query: str, context: str) -> str:
+def generate_answer(llm: Any, query: str, context: str) -> str:
     if llm is None:
         return (
             "LLM is unavailable. Please check GROQ_API_KEY "
             "and Groq configuration."
         )
+    if HumanMessage is None:
+        return "LLM is unavailable because langchain-core is not installed."
 
     prompt = f"""You are a helpful assistant answering questions about Northstar.
 
